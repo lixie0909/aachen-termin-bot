@@ -19,6 +19,15 @@ def test_format_notification_text_escapes_cta():
     assert r"[🔥 Book Now\!](" in text
 
 
+def test_format_notification_text_includes_escaped_category_header():
+    text = app._format_notification_text(
+        "New appointments are available now",
+        "Book Now!",
+        category_label="Aachen Arkaden – Einladung/Visa (vor Ort)",
+    )
+    assert text.startswith(r"*Aachen Arkaden – Einladung/Visa \(vor Ort\)*" + "\n")
+
+
 def test_send_if_fresh_isolates_send_failure(monkeypatch):
     monkeypatch.setattr(app, "NOTIFY_CACHE", DedupCache(3600))
     app.LAST_RUN_SUMMARY["send_errors"] = []

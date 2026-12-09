@@ -116,10 +116,26 @@ def diag():
     )
 
 
-def _format_notification_text(result_text: str, cta: str) -> str:
+CATEGORY_LABELS: Final = {
+    "verlaengerung": "Infostelle – Verlängerung/Erteilung Aufenthaltstitel",
+    "superc_students": "SuperC – RWTH Studenten",
+    "superc_family": "SuperC – RWTH Familienangehörige",
+    "superc_staff": "SuperC – RWTH Mitarbeitende & Forschende",
+    "fh": "FH Aachen",
+    "abholung": "Abholung Aufenthaltserlaubnis",
+    "arkaden_einladung_vor_ort": "Aachen Arkaden – Einladung/Visa (vor Ort)",
+    "arkaden_einladung_video": "Aachen Arkaden – Einladung/Visa (Videotermin)",
+}
+
+
+def _format_notification_text(
+    result_text: str, cta: str, category_label: str = ""
+) -> str:
     # The CTA is part of the link text and therefore needs MarkdownV2 escaping
     # too ("Book Now!" contains a reserved '!').
+    header = f"*{escape_markdown_v2(category_label)}*\n" if category_label else ""
     return (
+        f"{header}"
         f"{escape_markdown_v2(result_text)}\n"
         f"[🔥 {escape_markdown_v2(cta)}]({APPOINTMENT_LINK})"
     )
@@ -141,7 +157,9 @@ def _send_if_fresh(
         logging.info("Suppressed message due to month filter for chat_id=%s", chat_id)
         return
 
-    text = _format_notification_text(filtered_text, cta)
+    text = _format_notification_text(
+        filtered_text, cta, category_label=CATEGORY_LABELS.get(category_key, "")
+    )
     if not NOTIFY_CACHE.should_send(chat_id, category_key, text):
         return
     try:
@@ -199,12 +217,12 @@ def job1():
     LAST_RUN_SUMMARY["last_started_at"] = time.time()
     LAST_RUN_SUMMARY["last_error"] = ""
     LAST_RUN_SUMMARY["send_errors"] = []
-    LAST_RUN_SUMMARY["categories"] = {}
 
     bot = telegram.Bot(token=TOKEN)
     logging.info("Polling cycle started (interval=%ss workers=%s)", POLL_INTERVAL_SECONDS, MAX_WORKERS)
 
     checks = _build_category_checks()
+    cycle_categories = {}
 
     try:
         with ThreadPoolExecutor(max_workers=MAX_WORKERS) as executor:
@@ -220,17 +238,21 @@ def job1():
                 except Exception as ex:  # noqa: BLE001 - never abort the whole cycle
                     logging.exception("Unhandled check failure for %s", key)
                     is_available, res = False, f"Check failed: {type(ex).__name__}: {ex}"
-                LAST_RUN_SUMMARY["categories"][key] = {
+                entry = {
                     "available": bool(is_available),
                     "sample": str(res)[:180],
                     "checked_at": time.time(),
                 }
+                cycle_categories[key] = entry
+                LAST_RUN_SUMMARY["categories"][key] = entry
                 if is_available:
                     _send_if_fresh(bot, chat_id, res, cta, key)
     except Exception as ex:  # noqa: BLE001 - keep the scheduler alive
         LAST_RUN_SUMMARY["last_error"] = f"{type(ex).__name__}: {ex}"
         logging.exception("Polling cycle failed")
     finally:
+        if cycle_categories:
+            LAST_RUN_SUMMARY["categories"] = cycle_categories
         LAST_RUN_SUMMARY["last_finished_at"] = time.time()
         LAST_RUN_SUMMARY["cycle_count"] = LAST_RUN_SUMMARY.get("cycle_count", 0) + 1
 

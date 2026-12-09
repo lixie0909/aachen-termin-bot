@@ -57,13 +57,10 @@ that exist but are not monitored (Anmeldung) are listed explicitly.
 
 ## 5) Keep the free instance awake
 
-Render free spins down after 15 minutes without traffic. In GitHub repo
-settings → Variables, set:
-
-- `URL_TERMIN_BOT` = your Render URL
-
-The workflow `.github/workflows/actions.yml` then pings `/status` every 10
-minutes. No other secrets are needed.
+Render free spins down after 15 minutes without traffic. The workflow
+`.github/workflows/actions.yml` pings `/status` every 10 minutes using the
+repository variable `URL_TERMIN_BOT` (defaulting to
+`https://aachen-termin-live.onrender.com` if unset). No secrets are needed.
 
 ## 6) Verify the first cycle
 

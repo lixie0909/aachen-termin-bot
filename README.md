@@ -4,6 +4,13 @@ Watches the Aachen foreigner's office appointment portal and posts to Telegram a
 soon as a slot appears. The service runs for free on Render and keeps itself
 awake with a GitHub Actions ping.
 
+## Live deployment
+
+- **Telegram bot (manual checks):** [@AachenTerminLiveBot](https://t.me/AachenTerminLiveBot) (`/start`, `/termin`, `/status`)
+- **Telegram channel (automatic alerts):** [@nTerminAlerts](https://t.me/nTerminAlerts)
+- **Web service (Render free tier, Frankfurt):** <https://aachen-termin-live.onrender.com>
+- **Health & diagnostics:** <https://aachen-termin-live.onrender.com/status> · <https://aachen-termin-live.onrender.com/diag>
+
 ## What is monitored
 
 | Service | Telegram target | Interval |
@@ -51,12 +58,13 @@ Telegram allows only one `getUpdates` consumer per bot token, so do not run
 1. Push this repository to GitHub.
 2. Create a Render Blueprint from `render.yaml` (or a Python web service with the
    start command from that file). Python is pinned to 3.11 because
-   `python-telegram-bot==13.7` and `APScheduler==3.6.3` do not support 3.13.
+   `python-telegram-bot==13.7` does not support 3.13.
 3. Set the environment variables from `.env.example`, at minimum `TOKEN` and
    `URL`. Make the bot an administrator of every target channel.
-4. Set the repository variable `URL_TERMIN_BOT` to the Render URL. The workflow
-   in `.github/workflows/actions.yml` pings `/status` every 10 minutes so the
-   free instance does not spin down.
+4. The workflow in `.github/workflows/actions.yml` pings `/status` every 10
+   minutes (defaulting to `https://aachen-termin-live.onrender.com`, overridable
+   via the repository variable `URL_TERMIN_BOT`) so the free instance does not
+   spin down.
 5. Open `/status` (expects `OK`) and `/diag` (per-category results).
 
 ## Run locally
