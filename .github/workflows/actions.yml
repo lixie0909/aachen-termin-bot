@@ -12,7 +12,7 @@ jobs:
     steps:
       - name: Ping /status
         env:
-          URL_TERMIN_BOT: ${{ vars.URL_TERMIN_BOT }}
+          URL_TERMIN_BOT: ${{ vars.URL_TERMIN_BOT || 'https://aachen-termin-live.onrender.com' }}
         run: |
           if [ -z "$URL_TERMIN_BOT" ]; then
             echo "Set the repository variable URL_TERMIN_BOT first."

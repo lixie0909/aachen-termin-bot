@@ -1,13 +1,13 @@
 from typing import Final
 from concurrent.futures import ThreadPoolExecutor, as_completed
+import logging
+import os
+import threading
+import time
 import requests
 import telegram
 from dotenv import load_dotenv
-import os
-import logging
-import time
 from flask import Flask, jsonify
-from flask_apscheduler import APScheduler
 from termin import (
     superc_termin,
     aachen_hbf_termin,
@@ -23,27 +23,19 @@ from notification_utils import (
     filter_message_by_months,
 )
 
-class Config:
-    SCHEDULER_API_ENABLED = True
-
 app = Flask(__name__)
-app.config.from_object(Config())
-
-scheduler = APScheduler()
-scheduler.init_app(app)
-scheduler.start()
 
 load_dotenv()
 logging.basicConfig(format='%(asctime)s - %(name)s - %(levelname)s - %(message)s', level=logging.INFO)
 
 TOKEN = os.getenv("TOKEN")
-# BOT_USERNAME: Final = '@aachen_termin_bot'
-CHANNEL_ID: Final = os.getenv("CHANNEL_ID", "@aachen_termin")
-HBF_CHANNEL_ID: Final = os.getenv("HBF_CHANNEL_ID", "@hbf_termin")
-URL: Final = os.getenv("URL", "https://aachen-termin-bot.onrender.com")
+DEFAULT_CHANNEL: Final = "@nTerminAlerts"
+CHANNEL_ID: Final = os.getenv("CHANNEL_ID", DEFAULT_CHANNEL)
+HBF_CHANNEL_ID: Final = os.getenv("HBF_CHANNEL_ID", DEFAULT_CHANNEL)
+URL: Final = os.getenv("URL", "https://aachen-termin-live.onrender.com")
 
-ABHOLUNG_CHANNEL_ID: Final = os.getenv("ABHOLUNG_CHANNEL_ID", "-1002267097890")
-FH_AACHEN_CHANNEL_ID: Final = os.getenv("FH_AACHEN_CHANNEL_ID", "-1002483658914")
+ABHOLUNG_CHANNEL_ID: Final = os.getenv("ABHOLUNG_CHANNEL_ID", DEFAULT_CHANNEL)
+FH_AACHEN_CHANNEL_ID: Final = os.getenv("FH_AACHEN_CHANNEL_ID", DEFAULT_CHANNEL)
 VERLAENGERUNG_CHANNEL_ID: Final = os.getenv("VERLAENGERUNG_CHANNEL_ID", HBF_CHANNEL_ID)
 
 APPOINTMENT_LINK: Final = os.getenv(
@@ -63,9 +55,11 @@ HBF_TEAMS: Final = [team.strip() for team in HBF_TEAMS_RAW.split(",") if team.st
 NOTIFY_ALLOWED_MONTHS = parse_month_set(os.getenv("NOTIFY_ALLOWED_MONTHS", ""))
 NOTIFY_BLOCKED_MONTHS = parse_month_set(os.getenv("NOTIFY_BLOCKED_MONTHS", ""))
 NOTIFY_CACHE = DedupCache(NOTIFY_REMINDER_SECONDS)
+APP_STARTED_AT = time.time()
 LAST_RUN_SUMMARY = {
     "last_started_at": 0.0,
     "last_finished_at": 0.0,
+    "cycle_count": 0,
     "last_error": "",
     "send_errors": [],
     "categories": {},
@@ -87,9 +81,28 @@ def hello_world():
 
 @app.route('/diag')
 def diag():
+    _ensure_background_started()
     return jsonify(
         {
             "status": "ok",
+            "pid": os.getpid(),
+            "started_at": APP_STARTED_AT,
+            "uptime_seconds": round(time.time() - APP_STARTED_AT, 1),
+            "token_configured": bool(TOKEN),
+            "channels": {
+                "superc": CHANNEL_ID,
+                "hbf": HBF_CHANNEL_ID,
+                "verlaengerung": VERLAENGERUNG_CHANNEL_ID,
+                "abholung": ABHOLUNG_CHANNEL_ID,
+                "fh": FH_AACHEN_CHANNEL_ID,
+            },
+            "poller_thread_alive": bool(_POLLER_THREAD and _POLLER_THREAD.is_alive()),
+            "ping_thread_alive": bool(_PING_THREAD and _PING_THREAD.is_alive()),
+            "enable_bot_commands": os.getenv("ENABLE_BOT_COMMANDS", "0") == "1",
+            "command_bot_running": bool(
+                _COMMAND_BOT and getattr(_COMMAND_BOT, "running", False)
+            ),
+            "command_bot_error": _COMMAND_BOT_ERROR,
             "poll_interval_seconds": POLL_INTERVAL_SECONDS,
             "max_workers": MAX_WORKERS,
             "dedup_ttl_seconds": DEDUP_TTL_SECONDS,
@@ -177,7 +190,6 @@ def _build_category_checks():
     return checks
 
 
-@scheduler.task('interval', id='do_job_1', seconds=POLL_INTERVAL_SECONDS, misfire_grace_time=900)
 def job1():
     if not TOKEN:
         LAST_RUN_SUMMARY["last_error"] = "TOKEN is not configured"
@@ -220,6 +232,7 @@ def job1():
         logging.exception("Polling cycle failed")
     finally:
         LAST_RUN_SUMMARY["last_finished_at"] = time.time()
+        LAST_RUN_SUMMARY["cycle_count"] = LAST_RUN_SUMMARY.get("cycle_count", 0) + 1
 
 #  The site for Aachen Anmeldung is changed and the old method is not working
 # def notify_aachen_anmeldung(bot: telegram.Bot):
@@ -236,17 +249,41 @@ def job1():
 
 
 
-@scheduler.task('interval', id='do_job_2', seconds=300, misfire_grace_time=900)
 def job2():
     try:
         r = requests.get(f'{URL}/status', timeout=20)
         logging.info("Self ping status code: %s", r.status_code)
     except Exception as ex:
-        LAST_RUN_SUMMARY["last_error"] = str(ex)
         logging.warning("Self ping failed: %s", ex)
 
 
+_BG_LOCK = threading.Lock()
+_STARTED_PID = None
+_POLLER_THREAD = None
+_PING_THREAD = None
 _COMMAND_BOT = None
+_COMMAND_BOT_ERROR = ""
+
+
+def _poller_loop():
+    # Brief pause so gunicorn finishes binding the port before the first scrape.
+    time.sleep(2)
+    while True:
+        try:
+            job1()
+        except Exception as ex:  # noqa: BLE001 - never let the poller thread die
+            LAST_RUN_SUMMARY["last_error"] = f"{type(ex).__name__}: {ex}"
+            logging.exception("Unhandled error in poller loop")
+        time.sleep(POLL_INTERVAL_SECONDS)
+
+
+def _ping_loop():
+    while True:
+        time.sleep(300)
+        try:
+            job2()
+        except Exception:  # noqa: BLE001 - never let the ping thread die
+            logging.exception("Unhandled error in self-ping loop")
 
 
 def _start_command_bot():
@@ -255,7 +292,7 @@ def _start_command_bot():
     Render's free plan has no separate worker, so the command bot lives here.
     Keep gunicorn at one worker (see render.yaml) to avoid two pollers.
     """
-    global _COMMAND_BOT
+    global _COMMAND_BOT, _COMMAND_BOT_ERROR
     if not TOKEN:
         logging.info("Command bot not started: TOKEN is not configured")
         return
@@ -266,8 +303,41 @@ def _start_command_bot():
         import bot as command_bot
 
         _COMMAND_BOT = command_bot.start_bot_thread(TOKEN)
-    except Exception:  # noqa: BLE001 - commands must not prevent web startup
+        _COMMAND_BOT_ERROR = ""
+    except Exception as ex:  # noqa: BLE001 - commands must not prevent web startup
+        _COMMAND_BOT_ERROR = f"{type(ex).__name__}: {ex}"
         logging.exception("Telegram command bot failed to start")
 
 
-_start_command_bot()
+def _ensure_background_started():
+    """Start background threads once per OS process (fork-safe under gunicorn)."""
+    global _STARTED_PID, _POLLER_THREAD, _PING_THREAD
+    if os.getenv("PYTEST_CURRENT_TEST") or os.getenv("DISABLE_BACKGROUND_POLLER") == "1":
+        return
+    pid = os.getpid()
+    with _BG_LOCK:
+        if _STARTED_PID == pid:
+            return
+        _STARTED_PID = pid
+        if not TOKEN:
+            LAST_RUN_SUMMARY["last_error"] = "TOKEN is not configured"
+            logging.warning("Background poller not started: TOKEN is not configured")
+            return
+        _POLLER_THREAD = threading.Thread(
+            target=_poller_loop, name="termin-poller", daemon=True
+        )
+        _POLLER_THREAD.start()
+        _PING_THREAD = threading.Thread(
+            target=_ping_loop, name="self-ping", daemon=True
+        )
+        _PING_THREAD.start()
+        logging.info("Background poller and self-ping threads started (pid=%s)", pid)
+        _start_command_bot()
+
+
+@app.before_request
+def _before_request_start_bg():
+    _ensure_background_started()
+
+
+_ensure_background_started()

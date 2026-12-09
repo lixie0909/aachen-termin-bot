@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: aachen-termin-bot
+    name: aachen-termin-live
     runtime: python
     plan: free
     buildCommand: pip install -r requirements.txt
@@ -15,17 +15,17 @@ services:
       - key: TOKEN
         sync: false
       - key: CHANNEL_ID
-        value: "@aachen_termin"
+        value: "@nTerminAlerts"
       - key: HBF_CHANNEL_ID
-        value: "@hbf_termin"
+        value: "@nTerminAlerts"
       - key: VERLAENGERUNG_CHANNEL_ID
-        value: "@hbf_termin"
+        value: "@nTerminAlerts"
       - key: ABHOLUNG_CHANNEL_ID
-        value: "-1002267097890"
+        value: "@nTerminAlerts"
       - key: FH_AACHEN_CHANNEL_ID
-        value: "-1002483658914"
+        value: "@nTerminAlerts"
       - key: URL
-        sync: false
+        value: "https://aachen-termin-live.onrender.com"
       - key: APPOINTMENT_LINK
         value: "https://termine.staedteregion-aachen.de/auslaenderamt/select2?md=1"
       - key: POLL_INTERVAL_SECONDS
@@ -35,4 +35,4 @@ services:
       - key: MAX_WORKERS
         value: "4"
       - key: ENABLE_BOT_COMMANDS
-        value: "0"
+        value: "1"

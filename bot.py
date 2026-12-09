@@ -26,7 +26,7 @@ from termin import (
 )
 
 BOT_DISPLAY_NAME = os.getenv("BOT_DISPLAY_NAME", "Aachen Termin Bot")
-CHANNEL_ID = os.getenv("CHANNEL_ID", "@aachen_termin")
+CHANNEL_ID = os.getenv("CHANNEL_ID", "@nTerminAlerts")
 
 MANUAL_CHECKS = [
     ("SuperC – RWTH students", superc_termin, (0,)),

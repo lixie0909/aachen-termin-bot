@@ -121,6 +121,8 @@ celerybeat.pid
 
 # Environments
 .env
+.env.render
+telegram_setup_notes.md
 .venv
 .venv-review/
 env/
