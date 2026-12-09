@@ -1,65 +1,91 @@
-# Aachen Termin Bot 
+# Aachen Termin Bot
 
-Official site: https://noworneverev.github.io/aachen-termin-bot/
+Watches the Aachen foreigner's office appointment portal and posts to Telegram as
+soon as a slot appears. The service runs for free on Render and keeps itself
+awake with a GitHub Actions ping.
 
-Smooth out your appointment scheduling experience in Aachen with the help of notifications from respective Telegram Channels.
+## What is monitored
 
-## SuperC Termin
-https://t.me/aachen_termin
+| Service | Telegram target | Interval |
+| --- | --- | --- |
+| SuperC – RWTH students / family / staff | `CHANNEL_ID` | 20 s |
+| Infostelle – Verlängerung/Erteilung Aufenthaltstitel | `VERLAENGERUNG_CHANNEL_ID` | 20 s |
+| FH Aachen | `FH_AACHEN_CHANNEL_ID` | 20 s |
+| Abholung Aufenthaltserlaubnis | `ABHOLUNG_CHANNEL_ID` | 20 s |
+| Arkaden – Einladung/Visa (Antragstellung vor Ort) | `HBF_CHANNEL_ID` | 20 s |
+| Arkaden – Einladung/Visa (Videotermin) | `HBF_CHANNEL_ID` | 20 s |
 
-This channel is exclusively for students of RWTH Aachen University who are applying for visa extensions. Instant notifications will be sent to the channel once appointment slots become available.
+The old "Aufenthalt Team 1/2/3" services no longer exist on the portal. They were
+replaced by the two explicit "Einladung/Visa" services above; the bot never falls
+back to an unrelated service. If a service label disappears, the check reports
+`Source changed` in `/diag` and sends nothing.
 
-## Aachen Hbf Termin
-https://t.me/hbf_termin
+**Anmeldung (Bürgerservice):** not monitored. `qtermin.de` has been unreachable
+since 2026-12 (TCP 443 timeout), so there is no working source to poll. The
+manual `/termin` command reports the source as unreachable instead of pretending
+there are no slots.
 
-This channel is for those who need the services of the Ausländeramt at HBF.
+## How notifications work
 
-## FH Aachen Termin
-https://t.me/+sCtrviN5NNw2YzBi
+- Each category is checked in parallel every `POLL_INTERVAL_SECONDS` (default 20 s).
+- A message is sent when the available dates change.
+- The identical message is repeated at most every `NOTIFY_REMINDER_SECONDS`
+  (default 6 hours), so a permanently open slot does not spam the channel.
+- A failed Telegram send is logged in `/diag` and does not stop other categories.
+- Optional month filters: `NOTIFY_ALLOWED_MONTHS` / `NOTIFY_BLOCKED_MONTHS`.
 
-This channel is exclusively for students of FH Aachen who are applying for visa extensions.
+## Telegram commands
 
-## Abholung Aufenthaltserlaubnis Termin
-https://t.me/+1EGm6-NDQGM2ODAy
+Set `ENABLE_BOT_COMMANDS=1` (and keep Gunicorn at one worker) to run the command
+bot inside the web service:
 
-This channel is for Abholung Aufenthaltserlaubnis.
+- `/start` – short introduction
+- `/termin` – check every appointment type right now
+- `/status` – result of the last automatic cycle
 
-## Aachen Wohnsitz an-/ ab-/ ummelden Termin
-Every month has its own channel. Join the respective channels below to receive instant notifications when appointment slots become available at Bürgerservice Bahnhofplatz or Bürgerservice Katschhof.
+Telegram allows only one `getUpdates` consumer per bot token, so do not run
+`python bot.py` separately while the web service is running.
 
-- [Termin im Bürgerservice Bahnhofplatz vereinbaren](https://www.qtermin.de/bahnhofplatzkatschhof?calendarid=57003,57091,57092,57093,57094,71058,71059,71060,71061,71062,77257,77289,77291,77292,133608,133610,133607,133612,133614,133615,133616)
+## Deploy for free
 
-- [Termin im Bürgerservice Katschhof vereinbaren](https://qtermin.de/BahnhofplatzKatschhof?calendarid=57095,57096,57097,74724,74725,133598)
+1. Push this repository to GitHub.
+2. Create a Render Blueprint from `render.yaml` (or a Python web service with the
+   start command from that file). Python is pinned to 3.11 because
+   `python-telegram-bot==13.7` and `APScheduler==3.6.3` do not support 3.13.
+3. Set the environment variables from `.env.example`, at minimum `TOKEN` and
+   `URL`. Make the bot an administrator of every target channel.
+4. Set the repository variable `URL_TERMIN_BOT` to the Render URL. The workflow
+   in `.github/workflows/actions.yml` pings `/status` every 10 minutes so the
+   free instance does not spin down.
+5. Open `/status` (expects `OK`) and `/diag` (per-category results).
 
-- Bürgerservice Bahnhofplatz
-  - Termin in January: [https://t.me/+zUYHKwjPBugwODMy](https://t.me/+zUYHKwjPBugwODMy)
-  - Termin in February: [https://t.me/+oNX5PvIHxdtiZTFi](https://t.me/+oNX5PvIHxdtiZTFi)
-  - Termin in March: [https://t.me/+1IodG523IXQ0Y2Uy](https://t.me/+1IodG523IXQ0Y2Uy)
-  - Termin in April: [https://t.me/+5PZcKheapiAwNDY6](https://t.me/+5PZcKheapiAwNDY6)
-  - Termin in May: [https://t.me/+3rDMZ0Rga41jOTky](https://t.me/+3rDMZ0Rga41jOTky)
-  - Termin in June: [https://t.me/+cNpG6K0AzOZjYWUy](https://t.me/+cNpG6K0AzOZjYWUy)
-  - Termin in July: [https://t.me/+WMnb-Nr3qXEyNDJi](https://t.me/+WMnb-Nr3qXEyNDJi)
-  - Termin in August: [https://t.me/+WnhILSvtfSIyN2Ni](https://t.me/+WnhILSvtfSIyN2Ni)
-  - Termin in September: [https://t.me/+4a4fC9-Kojs2OGUy](https://t.me/+4a4fC9-Kojs2OGUy)
-  - Termin in October: [https://t.me/+kiMHqloCLek3OWYy](https://t.me/+kiMHqloCLek3OWYy)
-  - Termin in November: [https://t.me/+Svisobbp7Ro5MDYy](https://t.me/+Svisobbp7Ro5MDYy)
-  - Termin in December: [https://t.me/+yOoYSrPiCeE0ODdi](https://t.me/+yOoYSrPiCeE0ODdi)
-  
-- Bürgerservice Katschhof
-  - Termin in January: [https://t.me/+t9jvnJ_gURZkZDcy](https://t.me/+t9jvnJ_gURZkZDcy)
-  - Termin in February: [https://t.me/+8qmO-mYUtB1kN2Ni](https://t.me/+8qmO-mYUtB1kN2Ni)
-  - Termin in March: [https://t.me/+yj8DOicqmtA4NWNi](https://t.me/+yj8DOicqmtA4NWNi)
-  - Termin in April: [https://t.me/+7ovEkhMwVNY1YTIy](https://t.me/+7ovEkhMwVNY1YTIy)
-  - Termin in May: [https://t.me/+-qLUHMS_jekzYTUy](https://t.me/+-qLUHMS_jekzYTUy)
-  - Termin in June: [https://t.me/+tJJsb5W4MAJlNzMy](https://t.me/+tJJsb5W4MAJlNzMy)
-  - Termin in July: [https://t.me/+K1thsRJA0AozZWIy](https://t.me/+K1thsRJA0AozZWIy)
-  - Termin in August: [https://t.me/+IWERGruViog1NTg6](https://t.me/+IWERGruViog1NTg6)
-  - Termin in September: [https://t.me/+W9hjKx_btwJkNzky](https://t.me/+W9hjKx_btwJkNzky)
-  - Termin in October: [https://t.me/+Pxy0moX0wx1iYWVi](https://t.me/+Pxy0moX0wx1iYWVi)
-  - Termin in November: [https://t.me/+N8d35jHjkqdiMWFi](https://t.me/+N8d35jHjkqdiMWFi)
-  - Termin in December: [https://t.me/+L6l4eytXD9cyZGNi](https://t.me/+L6l4eytXD9cyZGNi)
+## Run locally
 
-## Donate
-If you find this project helpful, consider buying me a coffee ☕️ Your support is greatly appreciated!  
-Special thanks to all the amazing donors who have contributed to the project ❤️.
-[paypal.me/liaoyanying](https://www.paypal.me/liaoyanying)
+```bash
+python -m venv .venv
+.venv\Scripts\activate          # Windows
+pip install -r requirements.txt
+copy .env.example .env          # fill in TOKEN and channel IDs
+python app.py
+```
+
+`python app.py` starts Flask and the scheduler. Add `ENABLE_BOT_COMMANDS=1` to
+answer Telegram commands from the same process.
+
+## Tests
+
+```bash
+python -m pytest tests -q
+```
+
+The suite covers URL resolution, MarkdownV2 escaping (including the `Book Now!`
+CTA), content-based dedup, month filters and send-failure isolation. The scripts
+in `review/` run the real portal checks; they need network access.
+
+## Credits and license
+
+This project is a remix of <https://github.com/noworneverev/aachen-termin-bot>.
+The upstream repository has no `LICENSE` file, so all rights are reserved by its
+authors. Do not redistribute a rebranded version without permission; a
+clean-room rewrite with an explicit open-source license is the safe path for a
+public community release.

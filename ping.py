@@ -1,7 +1,8 @@
 import requests
+import os
 
-URL_TERMIN_BOT = 'https://aachen-termin-bot.onrender.com'
-URL_GO_GERMANY = 'https://go-germany-api.onrender.com/status'
+URL_TERMIN_BOT = os.getenv("URL_TERMIN_BOT", "https://aachen-termin-bot.onrender.com")
+URL_GO_GERMANY = os.getenv("URL_GO_GERMANY", "https://go-germany-api.onrender.com/status")
 
 def ping():
     r1 = requests.get(URL_TERMIN_BOT)

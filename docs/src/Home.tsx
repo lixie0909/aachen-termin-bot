@@ -135,17 +135,18 @@ const Home = () => {
         <Grid.Row>
           <Grid.Column>
             <Header as="h1" dividing>
-              Aachen Hbf Termin
+              Aachen Arkaden Termin (formerly HBF)
             </Header>
 
             <Message info>
               <p>
                 This channel is for those who need the services of the
-                Ausländeramt at HBF. Instant notifications will be sent to the
-                channel once appointment slots become available.
+                Ausländeramt at Aachen Arkaden (formerly HBF). Instant
+                notifications will be sent to the channel once appointment
+                slots become available.
               </p>
               <p>
-                Aachen Hbf Link (Aufenthalt, Team 1 to Team 3):{" "}
+                Aachen Arkaden Link (Aufenthalt, Team 1 to Team 3):{" "}
                 <a
                   target="_blank"
                   rel="noreferrer"
@@ -169,7 +170,7 @@ const Home = () => {
 
                 <Table.Body>
                   <Table.Row>
-                    <Table.Cell>Aachen Hbf Termin</Table.Cell>
+                    <Table.Cell>Aachen Arkaden Termin</Table.Cell>
                     <Table.Cell>
                       <a
                         target="_blank"
@@ -182,7 +183,7 @@ const Home = () => {
                     <Table.Cell>
                       <ModalContentImage
                         imageUrl="./static/hbf.png"
-                        description="Aachen Hbf Termin"
+                        description="Aachen Arkaden Termin"
                       />
                     </Table.Cell>
                   </Table.Row>

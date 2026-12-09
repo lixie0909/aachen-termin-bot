@@ -1,0 +1,38 @@
+services:
+  - type: web
+    name: aachen-termin-bot
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    # One worker only: the command bot uses Telegram long polling, and two
+    # pollers with the same token conflict.  Threads keep the web service
+    # responsive while the scheduler checks run in the background.
+    startCommand: gunicorn app:app --bind 0.0.0.0:$PORT --workers 1 --threads 8 --timeout 120
+    autoDeploy: true
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.11.9"
+      - key: TOKEN
+        sync: false
+      - key: CHANNEL_ID
+        value: "@aachen_termin"
+      - key: HBF_CHANNEL_ID
+        value: "@hbf_termin"
+      - key: VERLAENGERUNG_CHANNEL_ID
+        value: "@hbf_termin"
+      - key: ABHOLUNG_CHANNEL_ID
+        value: "-1002267097890"
+      - key: FH_AACHEN_CHANNEL_ID
+        value: "-1002483658914"
+      - key: URL
+        sync: false
+      - key: APPOINTMENT_LINK
+        value: "https://termine.staedteregion-aachen.de/auslaenderamt/select2?md=1"
+      - key: POLL_INTERVAL_SECONDS
+        value: "20"
+      - key: NOTIFY_REMINDER_SECONDS
+        value: "21600"
+      - key: MAX_WORKERS
+        value: "4"
+      - key: ENABLE_BOT_COMMANDS
+        value: "0"

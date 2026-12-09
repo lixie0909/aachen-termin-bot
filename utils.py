@@ -67,12 +67,12 @@ def is_date_within_n_days(date_string: str, days: int) -> bool:
     from datetime import datetime
     
     date_format = "%d.%m.%Y"
-    extracted_date = datetime.strptime(date_string.split(", ")[1], date_format)
-    
-    today = datetime.today()
-    
+    extracted_date = datetime.strptime(date_string.split(", ")[1], date_format).date()
+
+    # Compare dates only (no time-of-day) so "tomorrow" doesn't depend on the current hour.
+    today = datetime.today().date()
     date_difference = abs((extracted_date - today).days)
-    
+
     return date_difference < days
 
 def get_channel_id(loc: Location, month: str):
