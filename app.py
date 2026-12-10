@@ -55,7 +55,7 @@ APPOINTMENT_LINK: Final = os.getenv(
     "APPOINTMENT_LINK",
     "https://termine.staedteregion-aachen.de/auslaenderamt/select2?md=1",
 )
-POLL_INTERVAL_SECONDS: Final = max(8, int(os.getenv("POLL_INTERVAL_SECONDS", "45")))
+POLL_INTERVAL_SECONDS: Final = max(8, int(os.getenv("POLL_INTERVAL_SECONDS", "60")))
 DEDUP_TTL_SECONDS: Final = int(os.getenv("DEDUP_TTL_SECONDS", "180"))
 # Repeat the same message at most once per reminder window.  A slot message is
 # only sent again earlier if its content (the available dates) changes.

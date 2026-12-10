@@ -31,7 +31,7 @@ services:
       - key: APPOINTMENT_LINK
         value: "https://termine.staedteregion-aachen.de/auslaenderamt/select2?md=1"
       - key: POLL_INTERVAL_SECONDS
-        value: "45"
+        value: "60"
       - key: NOTIFY_REMINDER_SECONDS
         value: "21600"
       - key: DEDUP_TTL_SECONDS
