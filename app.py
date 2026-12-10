@@ -1,7 +1,9 @@
 from typing import Final
 from concurrent.futures import ThreadPoolExecutor, as_completed
+import datetime as dt
 import logging
 import os
+import random
 import threading
 import time
 import requests
@@ -21,6 +23,15 @@ from notification_utils import (
     DedupCache,
     parse_month_set,
     filter_message_by_months,
+)
+from subscriptions import (
+    SlotDiff,
+    SlotTracker,
+    SubscriptionStore,
+    UserSubscription,
+    describe_months,
+    describe_timeframe,
+    extract_dates,
 )
 
 app = Flask(__name__)
@@ -42,26 +53,35 @@ APPOINTMENT_LINK: Final = os.getenv(
     "APPOINTMENT_LINK",
     "https://termine.staedteregion-aachen.de/auslaenderamt/select2?md=1",
 )
-POLL_INTERVAL_SECONDS: Final = max(8, int(os.getenv("POLL_INTERVAL_SECONDS", "20")))
+POLL_INTERVAL_SECONDS: Final = max(8, int(os.getenv("POLL_INTERVAL_SECONDS", "45")))
 DEDUP_TTL_SECONDS: Final = int(os.getenv("DEDUP_TTL_SECONDS", "180"))
 # Repeat the same message at most once per reminder window.  A slot message is
 # only sent again earlier if its content (the available dates) changes.
 NOTIFY_REMINDER_SECONDS: Final = int(
     os.getenv("NOTIFY_REMINDER_SECONDS", "21600")
 )
-MAX_WORKERS: Final = max(1, int(os.getenv("MAX_WORKERS", "4")))
+MAX_WORKERS: Final = max(1, int(os.getenv("MAX_WORKERS", "2")))
 HBF_TEAMS_RAW: Final = os.getenv("HBF_TEAMS", "Team 1,Team 2")
 HBF_TEAMS: Final = [team.strip() for team in HBF_TEAMS_RAW.split(",") if team.strip()]
 NOTIFY_ALLOWED_MONTHS = parse_month_set(os.getenv("NOTIFY_ALLOWED_MONTHS", ""))
 NOTIFY_BLOCKED_MONTHS = parse_month_set(os.getenv("NOTIFY_BLOCKED_MONTHS", ""))
+CHANNEL_MAX_DAYS_RAW: Final = os.getenv("CHANNEL_MAX_DAYS", "").strip()
+CHANNEL_MAX_DAYS: Final = int(CHANNEL_MAX_DAYS_RAW) if CHANNEL_MAX_DAYS_RAW.isdigit() else None
+SUBSCRIPTIONS_DB_PATH: Final = os.getenv("SUBSCRIPTIONS_DB_PATH", "data/subscriptions.db")
 NOTIFY_CACHE = DedupCache(NOTIFY_REMINDER_SECONDS)
+USER_NOTIFY_CACHE = DedupCache(NOTIFY_REMINDER_SECONDS)
+SLOT_TRACKER = SlotTracker()
+SUBSCRIPTION_STORE = SubscriptionStore(SUBSCRIPTIONS_DB_PATH)
 APP_STARTED_AT = time.time()
+_CONSECUTIVE_ERROR_CYCLES = 0
+_CURRENT_BACKOFF_SECONDS = 0
 LAST_RUN_SUMMARY = {
     "last_started_at": 0.0,
     "last_finished_at": 0.0,
     "cycle_count": 0,
     "last_error": "",
     "send_errors": [],
+    "user_send_errors_count": 0,
     "categories": {},
 }
 
@@ -103,6 +123,10 @@ def diag():
                 _COMMAND_BOT and getattr(_COMMAND_BOT, "running", False)
             ),
             "command_bot_error": _COMMAND_BOT_ERROR,
+            "subscriber_count": SUBSCRIPTION_STORE.count(),
+            "backoff_seconds": _CURRENT_BACKOFF_SECONDS,
+            "channel_max_days": CHANNEL_MAX_DAYS,
+            "slot_baseline_categories": SLOT_TRACKER.baseline_categories(),
             "poll_interval_seconds": POLL_INTERVAL_SECONDS,
             "max_workers": MAX_WORKERS,
             "dedup_ttl_seconds": DEDUP_TTL_SECONDS,
@@ -141,15 +165,113 @@ def _format_notification_text(
     )
 
 
+def _format_user_alert_text(
+    category_key: str,
+    matched_dates: list[tuple[dt.date, str]],
+    newly_appeared: list[tuple[dt.date, str]],
+    earlier_than_before: list[tuple[dt.date, str]],
+    sub: UserSubscription,
+) -> str:
+    label = CATEGORY_LABELS.get(category_key, category_key)
+    if earlier_than_before:
+        headline = "⚡ Newly cancelled / earlier slot!"
+        highlight_dates = {d for d, _ in earlier_than_before}
+    elif newly_appeared:
+        headline = "✨ Newly opened slot!"
+        highlight_dates = {d for d, _ in newly_appeared}
+    else:
+        headline = "Appointment available"
+        highlight_dates = set()
+
+    date_lines = []
+    for parsed, line in matched_dates[:15]:
+        prefix = "• ⚡ " if parsed in highlight_dates else "• "
+        date_lines.append(f"{prefix}{line}")
+    if len(matched_dates) > 15:
+        date_lines.append(f"… and {len(matched_dates) - 15} more dates")
+
+    filter_note = f"Filter: {describe_timeframe(sub.max_days)} · {describe_months(sub.months)}"
+    body = "\n".join([headline, *date_lines, "", filter_note])
+    return (
+        f"*{escape_markdown_v2(label)}*\n"
+        f"{escape_markdown_v2(body)}\n"
+        f"[🔥 {escape_markdown_v2('Book Now!')}]({APPOINTMENT_LINK})\n"
+        f"_{escape_markdown_v2('Adjust with /alerts · Unsubscribe with /stop')}_"
+    )
+
+
+def _notify_subscribers(
+    bot: telegram.Bot,
+    category_key: str,
+    diff: SlotDiff,
+    today: dt.date | None = None,
+):
+    if not diff.current:
+        return
+    subscribers = SUBSCRIPTION_STORE.list_active()
+    for sub in subscribers:
+        if not sub.matches_category(category_key):
+            continue
+        matched_all = sub.filter_dates(diff.current, today=today)
+        if not matched_all:
+            continue
+        matched_new = sub.filter_dates(diff.newly_appeared, today=today)
+        matched_earlier = sub.filter_dates(diff.earlier_than_before, today=today)
+
+        # Dedup payload uses the sorted matched dates + whether a cancellation
+        # appeared, so existing unchanged dates wait for the reminder window
+        # while any newly freed/cancelled date inside the filter fires instantly.
+        dedup_signature = ",".join(d.isoformat() for d, _ in matched_all)
+        text = _format_user_alert_text(
+            category_key=category_key,
+            matched_dates=matched_all,
+            newly_appeared=matched_new,
+            earlier_than_before=matched_earlier,
+            sub=sub,
+        )
+        chat_key = str(sub.chat_id)
+        if not USER_NOTIFY_CACHE.should_send(chat_key, category_key, dedup_signature):
+            continue
+        try:
+            bot.send_message(chat_id=sub.chat_id, text=text, parse_mode='MarkdownV2')
+            USER_NOTIFY_CACHE.mark_sent(chat_key, category_key, dedup_signature)
+        except telegram.error.Unauthorized:
+            logging.info("Subscriber blocked bot; removing subscription")
+            SUBSCRIPTION_STORE.delete(sub.chat_id)
+        except Exception as ex:  # noqa: BLE001 - isolate individual subscriber failures
+            logging.warning("Direct subscriber send failed for %s: %s", category_key, ex)
+            LAST_RUN_SUMMARY["user_send_errors_count"] = (
+                LAST_RUN_SUMMARY.get("user_send_errors_count", 0) + 1
+            )
+
+
 def _send_if_fresh(
     bot: telegram.Bot,
     chat_id: str,
     result_text: str,
     cta: str,
     category_key: str,
+    diff: SlotDiff | None = None,
 ):
+    filtered_input = result_text
+    if CHANNEL_MAX_DAYS is not None and diff is not None:
+        today = dt.date.today()
+        near_lines = [
+            line
+            for parsed, line in diff.current
+            if 0 <= (parsed - today).days <= CHANNEL_MAX_DAYS
+        ]
+        if not near_lines:
+            logging.info(
+                "Suppressed channel message for %s: no slots within %s days",
+                category_key,
+                CHANNEL_MAX_DAYS,
+            )
+            return
+        filtered_input = "New appointments are available now\n" + "\n".join(near_lines)
+
     should_send, filtered_text = filter_message_by_months(
-        result_text,
+        filtered_input,
         allowed_months=NOTIFY_ALLOWED_MONTHS,
         blocked_months=NOTIFY_BLOCKED_MONTHS,
     )
@@ -157,14 +279,20 @@ def _send_if_fresh(
         logging.info("Suppressed message due to month filter for chat_id=%s", chat_id)
         return
 
+    dedup_signature = _format_notification_text(
+        filtered_text, cta, category_label=CATEGORY_LABELS.get(category_key, "")
+    )
+    if diff is not None and diff.earlier_than_before:
+        filtered_text = "⚡ Newly cancelled / earlier slot!\n" + filtered_text
+
     text = _format_notification_text(
         filtered_text, cta, category_label=CATEGORY_LABELS.get(category_key, "")
     )
-    if not NOTIFY_CACHE.should_send(chat_id, category_key, text):
+    if not NOTIFY_CACHE.should_send(chat_id, category_key, dedup_signature):
         return
     try:
         bot.send_message(chat_id=chat_id, text=text, parse_mode='MarkdownV2')
-        NOTIFY_CACHE.mark_sent(chat_id, category_key, text)
+        NOTIFY_CACHE.mark_sent(chat_id, category_key, dedup_signature)
     except Exception as ex:  # noqa: BLE001 - one bad send must not stop the cycle
         logging.exception("Telegram send failed for %s (%s): %s", category_key, chat_id, ex)
         LAST_RUN_SUMMARY["send_errors"].append(
@@ -209,6 +337,7 @@ def _build_category_checks():
 
 
 def job1():
+    global _CONSECUTIVE_ERROR_CYCLES, _CURRENT_BACKOFF_SECONDS
     if not TOKEN:
         LAST_RUN_SUMMARY["last_error"] = "TOKEN is not configured"
         logging.error("TOKEN is not configured; skipping polling cycle")
@@ -217,12 +346,14 @@ def job1():
     LAST_RUN_SUMMARY["last_started_at"] = time.time()
     LAST_RUN_SUMMARY["last_error"] = ""
     LAST_RUN_SUMMARY["send_errors"] = []
+    LAST_RUN_SUMMARY["user_send_errors_count"] = 0
 
     bot = telegram.Bot(token=TOKEN)
     logging.info("Polling cycle started (interval=%ss workers=%s)", POLL_INTERVAL_SECONDS, MAX_WORKERS)
 
     checks = _build_category_checks()
     cycle_categories = {}
+    failed_checks = 0
 
     try:
         with ThreadPoolExecutor(max_workers=MAX_WORKERS) as executor:
@@ -238,21 +369,38 @@ def job1():
                 except Exception as ex:  # noqa: BLE001 - never abort the whole cycle
                     logging.exception("Unhandled check failure for %s", key)
                     is_available, res = False, f"Check failed: {type(ex).__name__}: {ex}"
+                if str(res).startswith("Check failed:"):
+                    failed_checks += 1
+                parsed_dates = extract_dates(res) if is_available else []
+                diff = SLOT_TRACKER.update(key, parsed_dates)
                 entry = {
                     "available": bool(is_available),
                     "sample": str(res)[:180],
                     "checked_at": time.time(),
+                    "earliest_date": parsed_dates[0][0].isoformat() if parsed_dates else None,
+                    "newly_appeared": len(diff.newly_appeared),
+                    "earlier_than_before": len(diff.earlier_than_before),
                 }
                 cycle_categories[key] = entry
                 LAST_RUN_SUMMARY["categories"][key] = entry
                 if is_available:
-                    _send_if_fresh(bot, chat_id, res, cta, key)
+                    _send_if_fresh(bot, chat_id, res, cta, key, diff=diff)
+                    _notify_subscribers(bot, key, diff)
     except Exception as ex:  # noqa: BLE001 - keep the scheduler alive
         LAST_RUN_SUMMARY["last_error"] = f"{type(ex).__name__}: {ex}"
         logging.exception("Polling cycle failed")
+        failed_checks = len(checks)
     finally:
         if cycle_categories:
             LAST_RUN_SUMMARY["categories"] = cycle_categories
+        if failed_checks >= max(1, len(checks) // 2):
+            _CONSECUTIVE_ERROR_CYCLES += 1
+            _CURRENT_BACKOFF_SECONDS = min(
+                300, POLL_INTERVAL_SECONDS * (2 ** min(_CONSECUTIVE_ERROR_CYCLES, 3))
+            )
+        else:
+            _CONSECUTIVE_ERROR_CYCLES = 0
+            _CURRENT_BACKOFF_SECONDS = 0
         LAST_RUN_SUMMARY["last_finished_at"] = time.time()
         LAST_RUN_SUMMARY["cycle_count"] = LAST_RUN_SUMMARY.get("cycle_count", 0) + 1
 
@@ -296,7 +444,9 @@ def _poller_loop():
         except Exception as ex:  # noqa: BLE001 - never let the poller thread die
             LAST_RUN_SUMMARY["last_error"] = f"{type(ex).__name__}: {ex}"
             logging.exception("Unhandled error in poller loop")
-        time.sleep(POLL_INTERVAL_SECONDS)
+        base_sleep = _CURRENT_BACKOFF_SECONDS if _CURRENT_BACKOFF_SECONDS > 0 else POLL_INTERVAL_SECONDS
+        jitter = random.uniform(0.0, 5.0)
+        time.sleep(base_sleep + jitter)
 
 
 def _ping_loop():

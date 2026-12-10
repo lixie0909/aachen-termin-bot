@@ -34,21 +34,33 @@ there are no slots.
 
 ## How notifications work
 
-- Each category is checked in parallel every `POLL_INTERVAL_SECONDS` (default 20 s).
-- A message is sent when the available dates change.
-- The identical message is repeated at most every `NOTIFY_REMINDER_SECONDS`
-  (default 6 hours), so a permanently open slot does not spam the channel.
-- A failed Telegram send is logged in `/diag` and does not stop other categories.
-- Optional month filters: `NOTIFY_ALLOWED_MONTHS` / `NOTIFY_BLOCKED_MONTHS`.
+- Each category is checked politely every `POLL_INTERVAL_SECONDS` (default 45 s
+  with small random jitter and `MAX_WORKERS=2`), with automatic exponential
+  backoff up to 5 minutes if the portal returns errors.
+- **Personal targeted alerts (`/alerts`):** users pick only the appointment
+  category/categories they need, a rolling timeframe (`≤ 7`, `≤ 14`, `≤ 30`,
+  `≤ 60` days, or any date), and/or specific months. Dates outside their window
+  (for example April slots when they need a near-term slot) are ignored.
+- **Cancellation detection:** the bot compares each cycle's available dates
+  against the previous cycle and immediately highlights newly freed or earlier
+  dates (`⚡ Newly cancelled / earlier slot!`).
+- Identical open dates are repeated at most every `NOTIFY_REMINDER_SECONDS`
+  (default 6 hours) so permanently open calendars never spam.
+- Optional channel filters: `CHANNEL_MAX_DAYS`, `NOTIFY_ALLOWED_MONTHS`, and
+  `NOTIFY_BLOCKED_MONTHS`.
 
 ## Telegram commands
 
 Set `ENABLE_BOT_COMMANDS=1` (and keep Gunicorn at one worker) to run the command
 bot inside the web service:
 
-- `/start` – short introduction
-- `/termin` – check every appointment type right now
+- `/start` – introduction, disclaimer, and quick action buttons
+- `/alerts` (also `/settings`, `/subscribe`) – interactive menu for personal categories, rolling timeframe, and months
+- `/myalerts` – view your active personal alert filters
+- `/stop` – unsubscribe and immediately erase your stored preferences
+- `/termin` – live check of every appointment type right now
 - `/status` – result of the last automatic cycle
+- `/privacy` – data-minimization and unofficial-project legal notice
 
 Telegram allows only one `getUpdates` consumer per bot token, so do not run
 `python bot.py` separately while the web service is running.
