@@ -19,7 +19,7 @@ getUpdates consumer per bot token.
 
 import logging
 import os
-import socket
+import datetime as dt
 from concurrent.futures import ThreadPoolExecutor
 
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup
@@ -31,6 +31,7 @@ from subscriptions import (
     UserSubscription,
     describe_months,
     describe_timeframe,
+    extract_dates,
 )
 from termin import (
     aachen_hbf_termin,
@@ -42,6 +43,10 @@ from termin import (
 
 BOT_DISPLAY_NAME = os.getenv("BOT_DISPLAY_NAME", "Aachen Termin Bot")
 CHANNEL_ID = os.getenv("CHANNEL_ID", "@nTerminAlerts")
+BUERGERSERVICE_LINK = (
+    "https://stadt-aachen.saas.smartcjm.com/m/buergerservice/extern/calendar/"
+    "?uid=15940648-b483-46d9-819e-285707f1fc34"
+)
 
 CATEGORY_OPTIONS: list[tuple[str, str]] = [
     ("superc_students", "SuperC – RWTH Students"),
@@ -56,15 +61,16 @@ CATEGORY_OPTIONS: list[tuple[str, str]] = [
 CATEGORY_LABEL_MAP = dict(CATEGORY_OPTIONS)
 
 MANUAL_CHECKS = [
-    ("SuperC – RWTH students", superc_termin, (0,)),
-    ("SuperC – RWTH family", superc_termin, (1,)),
-    ("SuperC – RWTH staff", superc_termin, (2,)),
-    ("Infostelle – Verlängerung/Erteilung", infostelle_verlaengerung_termin, ()),
-    ("FH Aachen", fh_termin, ()),
-    ("Abholung Aufenthaltserlaubnis", abholung_termin, ()),
-    ("Arkaden – Einladung/Visa (vor Ort)", aachen_hbf_termin, ("einladung_vor_ort",)),
-    ("Arkaden – Einladung/Visa (Videotermin)", aachen_hbf_termin, ("einladung_video",)),
+    ("superc_students", "SuperC – RWTH students", superc_termin, (0,)),
+    ("superc_family", "SuperC – RWTH family", superc_termin, (1,)),
+    ("superc_staff", "SuperC – RWTH staff", superc_termin, (2,)),
+    ("verlaengerung", "Infostelle – Verlängerung/Erteilung", infostelle_verlaengerung_termin, ()),
+    ("fh", "FH Aachen", fh_termin, ()),
+    ("abholung", "Abholung Aufenthaltserlaubnis", abholung_termin, ()),
+    ("arkaden_einladung_vor_ort", "Arkaden – Einladung/Visa (vor Ort)", aachen_hbf_termin, ("einladung_vor_ort",)),
+    ("arkaden_einladung_video", "Arkaden – Einladung/Visa (Videotermin)", aachen_hbf_termin, ("einladung_video",)),
 ]
+MANUAL_CHECKS_BY_KEY = {item[0]: item for item in MANUAL_CHECKS}
 
 MAX_RESULT_CHARS = 450
 
@@ -75,30 +81,64 @@ def _get_store():
     return app.SUBSCRIPTION_STORE
 
 
-def _qtermin_probe() -> tuple[bool, str]:
-    """Fast reachability probe for the Anmeldung source (no full API call)."""
-    try:
-        socket.create_connection(("qtermin.de", 443), timeout=3).close()
-        return False, "qtermin.de is reachable, but the Anmeldung flow is not monitored yet."
-    except OSError as ex:
-        return False, f"Anmeldung source qtermin.de is unreachable ({ex})."
-
-
 def _run_one(item):
-    label, check_fn, args = item
+    key, label, check_fn, args = item
     try:
         ok, message = check_fn(*args)
-        return label, bool(ok), str(message)
+        return key, label, bool(ok), str(message)
     except Exception as ex:  # noqa: BLE001 - one broken flow must not kill /termin
         logging.exception("Manual check failed for %s", label)
-        return label, False, f"Check failed: {type(ex).__name__}: {ex}"
+        return key, label, False, f"Check failed: {type(ex).__name__}: {ex}"
 
 
-def collect_manual_results():
+def collect_manual_results(category_keys=None):
+    if category_keys:
+        selected = [
+            MANUAL_CHECKS_BY_KEY[k]
+            for k in category_keys
+            if k in MANUAL_CHECKS_BY_KEY
+        ]
+    else:
+        selected = list(MANUAL_CHECKS)
     with ThreadPoolExecutor(max_workers=2) as executor:
-        results = list(executor.map(_run_one, MANUAL_CHECKS))
-    results.append(_run_one(("Anmeldung (qtermin.de)", _qtermin_probe, ())))
-    return results
+        return list(executor.map(_run_one, selected))
+
+
+def _format_cached_matches_for_sub(sub: UserSubscription) -> str:
+    """Summarize the latest automatic poll for the user's chosen categories."""
+    import app  # local import avoids circular import at module load time
+
+    categories_map = app.LAST_RUN_SUMMARY.get("categories") or {}
+    if not categories_map:
+        return "Latest automatic check: still running first cycle…"
+
+    today = dt.date.today()
+    lines = ["Latest availability for your chosen categories:"]
+    for key in sub.categories:
+        label = CATEGORY_LABEL_MAP.get(key, key)
+        entry = categories_map.get(key) or {}
+        if not entry.get("available"):
+            lines.append(f"  • {label}: no slots right now")
+            continue
+        raw_dates = entry.get("dates") or []
+        parsed = []
+        for item in raw_dates:
+            try:
+                parsed.append((dt.date.fromisoformat(item["iso"]), item.get("label") or item["iso"]))
+            except Exception:  # noqa: BLE001
+                continue
+        matched = sub.filter_dates(parsed, today=today)
+        earliest = entry.get("earliest_date") or "unknown"
+        if matched:
+            preview = ", ".join(lbl for _, lbl in matched[:4])
+            extra = f" (+{len(matched) - 4} more)" if len(matched) > 4 else ""
+            lines.append(f"  • {label}: AVAILABLE matching your filter -> {preview}{extra}")
+        else:
+            lines.append(
+                f"  • {label}: open from {earliest}, but none match your "
+                f"({describe_timeframe(sub.max_days)} / {describe_months(sub.months)}) filter"
+            )
+    return "\n".join(lines)
 
 
 def _format_subscription_summary(sub: UserSubscription) -> str:
@@ -139,6 +179,10 @@ def _build_alerts_keyboard(sub: UserSubscription) -> InlineKeyboardMarkup:
             InlineKeyboardButton("🗑️ Stop & delete", callback_data="action:stop"),
         ]
     )
+    if sub.categories:
+        rows.append(
+            [InlineKeyboardButton("🔎 Check my selected categories now", callback_data="action:termin_mine")]
+        )
     return InlineKeyboardMarkup(rows)
 
 
@@ -235,12 +279,21 @@ def myalerts_command(update, context):
     keyboard = InlineKeyboardMarkup(
         [
             [
+                InlineKeyboardButton("🔎 Check My Categories Live", callback_data="action:termin_mine"),
+                InlineKeyboardButton("🌐 Check All 8", callback_data="action:termin_all"),
+            ],
+            [
                 InlineKeyboardButton("⚙️ Edit My Alerts", callback_data="menu:alerts"),
                 InlineKeyboardButton("🗑️ Stop & delete", callback_data="action:stop"),
-            ]
+            ],
         ]
     )
-    update.message.reply_text(_format_subscription_summary(sub), reply_markup=keyboard)
+    text = (
+        _format_subscription_summary(sub)
+        + "\n\n"
+        + _format_cached_matches_for_sub(sub)
+    )
+    update.message.reply_text(text, reply_markup=keyboard)
 
 
 def stop_command(update, context):
@@ -261,10 +314,23 @@ def privacy_command(update, context):
     update.message.reply_text(_privacy_text())
 
 
-def _run_termin_reply(reply_fn):
-    reply_fn("Checking the city portal now. This can take a few seconds…")
-    lines = [f"{BOT_DISPLAY_NAME} – live check", ""]
-    for label, ok, message in collect_manual_results():
+def _run_termin_reply(reply_fn, sub: UserSubscription | None = None, check_all: bool = False):
+    use_subset = bool(sub and sub.categories and not check_all)
+    target_keys = sub.categories if use_subset else None
+    scope_note = (
+        "your selected alert categories"
+        if use_subset
+        else "all 8 Ausländeramt categories"
+    )
+    reply_fn(f"Checking {scope_note} on the city portal now. This can take a few seconds…")
+    title = (
+        f"{BOT_DISPLAY_NAME} – live check (your alert categories)"
+        if use_subset
+        else f"{BOT_DISPLAY_NAME} – live check (all categories)"
+    )
+    lines = [title, ""]
+    today = dt.date.today()
+    for key, label, ok, message in collect_manual_results(target_keys):
         status = "AVAILABLE" if ok else "no slot"
         text = message.strip().replace("\n", " | ")
         if len(text) > MAX_RESULT_CHARS:
@@ -272,15 +338,41 @@ def _run_termin_reply(reply_fn):
         lines.append(f"{status} – {label}")
         if text:
             lines.append(f"  {text}")
+        if ok and sub and sub.categories and key in sub.categories:
+            matched = sub.filter_dates(extract_dates(message), today=today)
+            if matched:
+                lines.append(f"  -> Matches your filter: {len(matched)} date(s), earliest {matched[0][1]}")
+            else:
+                lines.append(
+                    f"  -> 0 dates match your ({describe_timeframe(sub.max_days)} / "
+                    f"{describe_months(sub.months)}) filter"
+                )
         lines.append("")
+    lines.append(
+        "Tip: City registration (Anmeldung) moved off qtermin.de to Stadt Aachen's "
+        f"Bürgerservice portal (same-day slots release ~07:45 AM): {BUERGERSERVICE_LINK}"
+    )
     reply = "\n".join(lines).strip()
     if len(reply) > 4000:
         reply = reply[:3990] + "\n…"
-    reply_fn(reply)
+    markup = None
+    if use_subset:
+        markup = InlineKeyboardMarkup(
+            [
+                [
+                    InlineKeyboardButton("🌐 Check All 8 Categories", callback_data="action:termin_all"),
+                    InlineKeyboardButton("⚙️ Edit Alerts", callback_data="menu:alerts"),
+                ]
+            ]
+        )
+    reply_fn(reply, reply_markup=markup)
 
 
 def termin_command(update, context):
-    _run_termin_reply(update.message.reply_text)
+    args = [a.lower() for a in (getattr(context, "args", None) or [])]
+    check_all = "all" in args
+    sub = _get_store().get(update.effective_chat.id)
+    _run_termin_reply(update.message.reply_text, sub=sub, check_all=check_all)
 
 
 def status_command(update, context):
@@ -390,9 +482,16 @@ def callback_handler(update, context):
         query.message.reply_text(_privacy_text())
         return
 
-    if data == "action:termin":
+    if data in ("action:termin", "action:termin_all"):
         query.answer("Running live check…")
-        _run_termin_reply(query.message.reply_text)
+        sub = store.get(chat_id)
+        _run_termin_reply(query.message.reply_text, sub=sub, check_all=True)
+        return
+
+    if data == "action:termin_mine":
+        query.answer("Checking your selected categories…")
+        sub = store.get(chat_id)
+        _run_termin_reply(query.message.reply_text, sub=sub, check_all=False)
         return
 
     query.answer()

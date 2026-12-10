@@ -1,6 +1,8 @@
 import werkzeug
 
 import app as app_module
+import bot as bot_module
+from subscriptions import UserSubscription
 
 if not hasattr(werkzeug, "__version__"):
     werkzeug.__version__ = "3"
@@ -51,3 +53,50 @@ def test_api_live_returns_all_8_categories(monkeypatch):
     assert abholung["available"] is True
     assert abholung["earliest_date"] == "2026-12-10"
     assert abholung["dates"][0]["iso"] == "2026-12-10"
+
+
+def test_format_cached_matches_for_sub_reports_matching_and_filtered_out(monkeypatch):
+    monkeypatch.setitem(
+        app_module.LAST_RUN_SUMMARY,
+        "categories",
+        {
+            "abholung": {
+                "available": True,
+                "earliest_date": "2026-12-12",
+                "dates": [{"iso": "2026-12-12", "label": "Samstag, 12.12.2026"}],
+            },
+            "verlaengerung": {
+                "available": True,
+                "earliest_date": "2027-04-05",
+                "dates": [{"iso": "2027-04-05", "label": "Montag, 05.04.2027"}],
+            },
+            "superc_students": {
+                "available": False,
+                "earliest_date": None,
+                "dates": [],
+            },
+        },
+    )
+    sub = UserSubscription(
+        chat_id=123,
+        categories=("abholung", "verlaengerung", "superc_students"),
+        max_days=30,
+        months=(),
+    )
+    summary = bot_module._format_cached_matches_for_sub(sub)
+    assert "AVAILABLE matching your filter" in summary
+    assert "open from 2027-04-05, but none match" in summary
+    assert "no slots right now" in summary
+
+
+def test_collect_manual_results_respects_category_subset(monkeypatch):
+    called = []
+
+    def fake_run(item):
+        called.append(item[0])
+        return item[0], item[1], False, "No slots"
+
+    monkeypatch.setattr(bot_module, "_run_one", fake_run)
+    results = bot_module.collect_manual_results(["superc_students", "verlaengerung"])
+    assert called == ["superc_students", "verlaengerung"]
+    assert len(results) == 2
