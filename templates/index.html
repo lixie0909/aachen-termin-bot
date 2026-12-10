@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>{{ display_name }} — Live Ausländeramt Aachen Availability</title>
-  <meta name="description" content="Unofficial community monitor for Ausländeramt Aachen appointment availability with targeted Telegram alerts and cancellation detection." />
+  <title>{{ display_name }} &mdash; Live Ausl&auml;nderamt Aachen Availability</title>
+  <meta name="description" content="Unofficial community monitor for Ausl&auml;nderamt Aachen appointment availability with targeted Telegram alerts and cancellation detection." />
   <style>
     :root {
       --bg: #f6f8fb;
@@ -461,21 +461,21 @@
         <span class="brand-mark">AT</span>
         <div>
           <p class="brand-title">{{ display_name }}</p>
-          <p class="brand-sub">Ausländeramt Aachen — Live Availability &amp; Targeted Alerts</p>
+          <p class="brand-sub">Ausl&auml;nderamt Aachen &mdash; Live Availability &amp; Targeted Alerts</p>
         </div>
       </div>
       <div class="live-pill" id="live-pill">
         <span class="dot" id="status-dot"></span>
-        <span id="status-text">Checking live status…</span>
+        <span id="status-text">Checking live status&hellip;</span>
       </div>
     </header>
 
     <section class="hero">
       <h1>Get notified only for the Aachen appointment dates you can actually book.</h1>
       <p>
-        Monitors all 8 public Ausländeramt Aachen appointment categories every {{ poll_interval_seconds }}s
+        Monitors all 8 public Ausl&auml;nderamt Aachen appointment categories every {{ poll_interval_seconds }}s
         and detects newly cancelled near-term slots immediately. Filter by exact category, rolling timeframe
-        (7–60 days), or specific months directly inside Telegram.
+        (7&ndash;60 days), or specific months directly inside Telegram.
       </p>
       <div class="cta-row">
         <a class="btn btn-primary" href="{{ bot_url }}" target="_blank" rel="noopener">
@@ -496,11 +496,11 @@
     <section class="metrics" aria-label="Service status metrics">
       <div class="metric">
         <div class="metric-label">Open Categories</div>
-        <div class="metric-value" id="m-open">—</div>
+        <div class="metric-value" id="m-open">&mdash;</div>
       </div>
       <div class="metric">
         <div class="metric-label">Earliest Slot</div>
-        <div class="metric-value" id="m-earliest">—</div>
+        <div class="metric-value" id="m-earliest">&mdash;</div>
       </div>
       <div class="metric">
         <div class="metric-label">Check Interval</div>
@@ -508,7 +508,7 @@
       </div>
       <div class="metric">
         <div class="metric-label">Last Check</div>
-        <div class="metric-value" id="m-updated">—</div>
+        <div class="metric-value" id="m-updated">&mdash;</div>
       </div>
     </section>
 
@@ -523,7 +523,7 @@
     </div>
 
     <main class="grid" id="categories-grid" aria-live="polite">
-      <div class="empty-state">Loading live appointment data…</div>
+      <div class="empty-state">Loading live appointment data&hellip;</div>
     </main>
 
     <section class="section">
@@ -550,11 +550,11 @@
     <footer class="section">
       <h2>Privacy, Rate Limiting &amp; Legal Notice</h2>
       <ul class="notice-list">
-        <li><strong>Unofficial, non-commercial community helper:</strong> not affiliated with StädteRegion Aachen or the Ausländeramt.</li>
+        <li><strong>Unofficial, non-commercial community helper:</strong> not affiliated with St&auml;dteRegion Aachen or the Ausl&auml;nderamt.</li>
         <li><strong>Read-only availability checks:</strong> this service never books appointments automatically, never bypasses logins or CAPTCHAs, and never collects passport, residence permit, or identity information.</li>
         <li><strong>Respectful rate limiting:</strong> polls at a low polite frequency ({{ poll_interval_seconds }}s + random jitter, max 2 concurrent checks) with automatic exponential backoff if the portal is busy.</li>
         <li><strong>GDPR / DSGVO data minimization:</strong> personal alerts store only your Telegram chat ID and filter preferences. Send <code>/stop</code> in Telegram to delete them immediately.</li>
-        <li><strong>City Registration (Anmeldung / Bürgerservice):</strong> Stadt Aachen retired <code>qtermin.de</code> and moved Anmeldung appointments to its <a href="https://stadt-aachen.saas.smartcjm.com/m/buergerservice/extern/calendar/?uid=15940648-b483-46d9-819e-285707f1fc34" target="_blank" rel="noopener">new Bürgerservice portal</a> (same-day slots release around 07:45 AM; eID online registration is also available without an appointment).</li>
+        <li><strong>City Registration (Anmeldung / B&uuml;rgerservice):</strong> Stadt Aachen retired <code>qtermin.de</code> and moved Anmeldung appointments to its <a href="https://stadt-aachen.saas.smartcjm.com/m/buergerservice/extern/calendar/?uid=15940648-b483-46d9-819e-285707f1fc34" target="_blank" rel="noopener">new B&uuml;rgerservice portal</a> (same-day slots release around 07:45 AM; eID online registration is also available without an appointment).</li>
       </ul>
     </footer>
   </div>
@@ -587,7 +587,7 @@
     }
 
     function formatClock(tsSeconds) {
-      if (!tsSeconds) return "Waiting…";
+      if (!tsSeconds) return "Waiting...";
       const dt = new Date(tsSeconds * 1000);
       return dt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
     }
@@ -630,10 +630,10 @@
       const statusText = document.getElementById("status-text");
       if (data.poller_alive) {
         dot.classList.remove("warn");
-        statusText.textContent = "Live · cycle #" + (data.cycle_count || 0) + " · " + formatClock(data.last_finished_at);
+        statusText.textContent = "Live \u00b7 cycle #" + (data.cycle_count || 0) + " \u00b7 " + formatClock(data.last_finished_at);
       } else {
         dot.classList.add("warn");
-        statusText.textContent = "Starting background monitor…";
+        statusText.textContent = "Starting background monitor...";
       }
 
       const filtered = cats.filter(matchesFilter);
@@ -649,8 +649,8 @@
         let badgeHtml = '<span class="badge badge-none">No slots</span>';
         if (cat.available) {
           badgeHtml = isNear
-            ? '<span class="badge badge-ok">Available · ' + escapeHtml(rel) + '</span>'
-            : '<span class="badge badge-warn">Available · ' + escapeHtml(rel || "future") + '</span>';
+            ? '<span class="badge badge-ok">Available \u00b7 ' + escapeHtml(rel) + '</span>'
+            : '<span class="badge badge-warn">Available \u00b7 ' + escapeHtml(rel || "future") + '</span>';
         }
 
         const cancelTag = cat.earlier_than_before > 0
@@ -703,7 +703,7 @@
         latestData = await res.json();
         render(latestData);
       } catch (err) {
-        document.getElementById("status-text").textContent = "Reconnecting…";
+        document.getElementById("status-text").textContent = "Reconnecting...";
         document.getElementById("status-dot").classList.add("warn");
       } finally {
         btn.disabled = false;
