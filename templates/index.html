@@ -1,0 +1,728 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>{{ display_name }} — Live Ausländeramt Aachen Availability</title>
+  <meta name="description" content="Unofficial community monitor for Ausländeramt Aachen appointment availability with targeted Telegram alerts and cancellation detection." />
+  <style>
+    :root {
+      --bg: #f6f8fb;
+      --surface: #ffffff;
+      --surface-muted: #f1f5f9;
+      --border: #e2e8f0;
+      --text: #0f172a;
+      --text-muted: #475569;
+      --text-soft: #64748b;
+      --primary: #0f4c81;
+      --primary-hover: #0b3a63;
+      --accent: #0284c7;
+      --ok-bg: #ecfdf5;
+      --ok-border: #a7f3d0;
+      --ok-text: #065f46;
+      --warn-bg: #fffbeb;
+      --warn-border: #fde68a;
+      --warn-text: #92400e;
+      --none-bg: #f8fafc;
+      --none-text: #64748b;
+      --radius: 14px;
+      --shadow: 0 1px 2px rgba(15, 23, 42, 0.05), 0 6px 20px rgba(15, 23, 42, 0.04);
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, Helvetica, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.55;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    a { color: var(--primary); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+
+    .wrap {
+      max-width: 1080px;
+      margin: 0 auto;
+      padding: 28px 20px 64px;
+    }
+
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      margin-bottom: 24px;
+      flex-wrap: wrap;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .brand-mark {
+      width: 40px;
+      height: 40px;
+      border-radius: 11px;
+      background: var(--primary);
+      color: #ffffff;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 700;
+      font-size: 16px;
+      letter-spacing: 0.02em;
+      flex-shrink: 0;
+    }
+
+    .brand-title {
+      font-size: 18px;
+      font-weight: 700;
+      margin: 0;
+    }
+
+    .brand-sub {
+      font-size: 13px;
+      color: var(--text-soft);
+      margin: 0;
+    }
+
+    .live-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 7px 14px;
+      font-size: 13px;
+      color: var(--text-muted);
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+    }
+
+    .dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: #10b981;
+      display: inline-block;
+      box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.18);
+    }
+
+    .dot.warn {
+      background: #f59e0b;
+      box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.2);
+    }
+
+    .hero {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 28px 28px 26px;
+      box-shadow: var(--shadow);
+      margin-bottom: 22px;
+    }
+
+    .hero h1 {
+      margin: 0 0 10px;
+      font-size: clamp(24px, 3.5vw, 32px);
+      line-height: 1.2;
+      letter-spacing: -0.02em;
+    }
+
+    .hero p {
+      margin: 0 0 20px;
+      max-width: 720px;
+      color: var(--text-muted);
+      font-size: 15.5px;
+    }
+
+    .cta-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 11px 18px;
+      border-radius: 10px;
+      font-size: 14px;
+      font-weight: 600;
+      border: 1px solid transparent;
+      cursor: pointer;
+      transition: background 0.15s ease, border-color 0.15s ease, transform 0.08s ease;
+    }
+
+    .btn:hover { text-decoration: none; }
+    .btn:active { transform: translateY(1px); }
+
+    .btn-primary {
+      background: var(--primary);
+      color: #ffffff;
+    }
+    .btn-primary:hover { background: var(--primary-hover); }
+
+    .btn-secondary {
+      background: #e0f2fe;
+      color: #0369a1;
+      border-color: #bae6fd;
+    }
+    .btn-secondary:hover { background: #bae6fd; }
+
+    .btn-ghost {
+      background: var(--surface);
+      color: var(--text);
+      border-color: var(--border);
+    }
+    .btn-ghost:hover { background: var(--surface-muted); }
+
+    .metrics {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
+      margin-bottom: 22px;
+    }
+
+    .metric {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px 16px;
+    }
+
+    .metric-label {
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--text-soft);
+      margin-bottom: 4px;
+    }
+
+    .metric-value {
+      font-size: 20px;
+      font-weight: 700;
+      color: var(--text);
+    }
+
+    .toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 14px;
+      flex-wrap: wrap;
+    }
+
+    .toolbar h2 {
+      margin: 0;
+      font-size: 18px;
+      font-weight: 700;
+    }
+
+    .filters {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+
+    .chip {
+      padding: 7px 13px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text-muted);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .chip.active {
+      background: var(--text);
+      color: #ffffff;
+      border-color: var(--text);
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 14px;
+      margin-bottom: 28px;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+    }
+
+    .card.is-available {
+      border-color: var(--ok-border);
+    }
+
+    .card-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 10px;
+    }
+
+    .cat-group {
+      font-size: 11.5px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--text-soft);
+      margin-bottom: 2px;
+    }
+
+    .cat-name {
+      font-size: 16px;
+      font-weight: 700;
+      margin: 0;
+      color: var(--text);
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .badge-ok {
+      background: var(--ok-bg);
+      color: var(--ok-text);
+      border: 1px solid var(--ok-border);
+    }
+
+    .badge-warn {
+      background: var(--warn-bg);
+      color: var(--warn-text);
+      border: 1px solid var(--warn-border);
+    }
+
+    .badge-none {
+      background: var(--none-bg);
+      color: var(--none-text);
+      border: 1px solid var(--border);
+    }
+
+    .slot-meta {
+      font-size: 13.5px;
+      color: var(--text-muted);
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .date-list {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .date-tag {
+      font-size: 12.5px;
+      background: var(--surface-muted);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 4px 9px;
+      border-radius: 7px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .date-tag.near {
+      background: var(--ok-bg);
+      border-color: var(--ok-border);
+      color: var(--ok-text);
+      font-weight: 600;
+    }
+
+    .card-foot {
+      margin-top: auto;
+      padding-top: 8px;
+      border-top: 1px solid var(--surface-muted);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 12.5px;
+      color: var(--text-soft);
+    }
+
+    .section {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 22px 24px;
+      margin-bottom: 18px;
+    }
+
+    .section h2 {
+      margin: 0 0 12px;
+      font-size: 17px;
+    }
+
+    .steps {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 14px;
+    }
+
+    .step {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px 16px;
+    }
+
+    .step-num {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--primary);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      margin-bottom: 4px;
+    }
+
+    .step strong {
+      display: block;
+      margin-bottom: 4px;
+      font-size: 14.5px;
+    }
+
+    .step p {
+      margin: 0;
+      font-size: 13.5px;
+      color: var(--text-muted);
+    }
+
+    code {
+      background: var(--surface-muted);
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      padding: 1px 6px;
+      font-size: 0.9em;
+    }
+
+    .notice-list {
+      margin: 0;
+      padding-left: 18px;
+      color: var(--text-muted);
+      font-size: 13.5px;
+    }
+
+    .notice-list li {
+      margin-bottom: 6px;
+    }
+
+    .empty-state {
+      grid-column: 1 / -1;
+      text-align: center;
+      padding: 28px;
+      color: var(--text-soft);
+      background: var(--surface);
+      border: 1px dashed var(--border);
+      border-radius: var(--radius);
+    }
+
+    @media (max-width: 820px) {
+      .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .grid { grid-template-columns: 1fr; }
+      .steps { grid-template-columns: 1fr; }
+      .hero { padding: 22px 18px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-mark">AT</span>
+        <div>
+          <p class="brand-title">{{ display_name }}</p>
+          <p class="brand-sub">Ausländeramt Aachen — Live Availability &amp; Targeted Alerts</p>
+        </div>
+      </div>
+      <div class="live-pill" id="live-pill">
+        <span class="dot" id="status-dot"></span>
+        <span id="status-text">Checking live status…</span>
+      </div>
+    </header>
+
+    <section class="hero">
+      <h1>Get notified only for the Aachen appointment dates you can actually book.</h1>
+      <p>
+        Monitors all 8 public Ausländeramt Aachen appointment categories every {{ poll_interval_seconds }}s
+        and detects newly cancelled near-term slots immediately. Filter by exact category, rolling timeframe
+        (7–60 days), or specific months directly inside Telegram.
+      </p>
+      <div class="cta-row">
+        <a class="btn btn-primary" href="{{ bot_url }}" target="_blank" rel="noopener">
+          Set Personal Alerts ({{ '@' + bot_username }})
+        </a>
+        {% if channel_url %}
+        <a class="btn btn-secondary" href="{{ channel_url }}" target="_blank" rel="noopener">
+          Join Live Channel ({{ channel_handle }})
+        </a>
+        {% endif %}
+        <a class="btn btn-ghost" href="{{ appointment_link }}" target="_blank" rel="noopener">
+          Official City Booking Portal
+        </a>
+        <button class="btn btn-ghost" type="button" id="refresh-btn">Refresh now</button>
+      </div>
+    </section>
+
+    <section class="metrics" aria-label="Service status metrics">
+      <div class="metric">
+        <div class="metric-label">Open Categories</div>
+        <div class="metric-value" id="m-open">—</div>
+      </div>
+      <div class="metric">
+        <div class="metric-label">Earliest Slot</div>
+        <div class="metric-value" id="m-earliest">—</div>
+      </div>
+      <div class="metric">
+        <div class="metric-label">Check Interval</div>
+        <div class="metric-value" id="m-interval">{{ poll_interval_seconds }}s</div>
+      </div>
+      <div class="metric">
+        <div class="metric-label">Last Check</div>
+        <div class="metric-value" id="m-updated">—</div>
+      </div>
+    </section>
+
+    <div class="toolbar">
+      <h2>Live Appointment Categories</h2>
+      <div class="filters" role="tablist" aria-label="Filter categories">
+        <button class="chip active" type="button" data-filter="all">All (8)</button>
+        <button class="chip" type="button" data-filter="available">Available now</button>
+        <button class="chip" type="button" data-filter="30">Within 30 days</button>
+        <button class="chip" type="button" data-filter="60">Within 60 days</button>
+      </div>
+    </div>
+
+    <main class="grid" id="categories-grid" aria-live="polite">
+      <div class="empty-state">Loading live appointment data…</div>
+    </main>
+
+    <section class="section">
+      <h2>How Targeted Telegram Alerts Work</h2>
+      <div class="steps">
+        <div class="step">
+          <div class="step-num">Step 1</div>
+          <strong>Open {{ '@' + bot_username }}</strong>
+          <p>Start a private chat and send <code>/alerts</code> to open the interactive settings buttons.</p>
+        </div>
+        <div class="step">
+          <div class="step-num">Step 2</div>
+          <strong>Pick category &amp; timeframe</strong>
+          <p>Select your exact office type plus <code>&le; 7/14/30/60 days</code> or specific months so far-away dates never spam you.</p>
+        </div>
+        <div class="step">
+          <div class="step-num">Step 3</div>
+          <strong>Catch cancellations fast</strong>
+          <p>When someone cancels and an earlier date appears inside your window, the bot sends an immediate DM with the official booking link. Send <code>/stop</code> anytime to erase your filters.</p>
+        </div>
+      </div>
+    </section>
+
+    <footer class="section">
+      <h2>Privacy, Rate Limiting &amp; Legal Notice</h2>
+      <ul class="notice-list">
+        <li><strong>Unofficial, non-commercial community helper:</strong> not affiliated with StädteRegion Aachen or the Ausländeramt.</li>
+        <li><strong>Read-only availability checks:</strong> this service never books appointments automatically, never bypasses logins or CAPTCHAs, and never collects passport, residence permit, or identity information.</li>
+        <li><strong>Respectful rate limiting:</strong> polls at a low polite frequency ({{ poll_interval_seconds }}s + random jitter, max 2 concurrent checks) with automatic exponential backoff if the portal is busy.</li>
+        <li><strong>GDPR / DSGVO data minimization:</strong> personal alerts store only your Telegram chat ID and filter preferences. Send <code>/stop</code> in Telegram to delete them immediately.</li>
+        <li><strong>Anmeldung (qtermin.de):</strong> currently not monitored because <code>qtermin.de</code> is unreachable.</li>
+      </ul>
+    </footer>
+  </div>
+
+  <script>
+    const APPOINTMENT_LINK = {{ appointment_link | tojson }};
+    let latestData = null;
+    let activeFilter = "all";
+
+    function daysUntil(isoDate) {
+      if (!isoDate) return null;
+      const now = new Date();
+      const todayUtc = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+      const parts = isoDate.split("-").map(Number);
+      const targetUtc = Date.UTC(parts[0], parts[1] - 1, parts[2]);
+      return Math.round((targetUtc - todayUtc) / 86400000);
+    }
+
+    function formatRelativeDays(days) {
+      if (days === null) return "";
+      if (days <= 0) return "Today";
+      if (days === 1) return "Tomorrow";
+      return "in " + days + " days";
+    }
+
+    function formatIsoNice(isoDate) {
+      if (!isoDate) return "None";
+      const [y, m, d] = isoDate.split("-");
+      return d + "." + m + "." + y;
+    }
+
+    function formatClock(tsSeconds) {
+      if (!tsSeconds) return "Waiting…";
+      const dt = new Date(tsSeconds * 1000);
+      return dt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+    }
+
+    function matchesFilter(cat) {
+      if (activeFilter === "all") return true;
+      if (!cat.available) return false;
+      if (activeFilter === "available") return true;
+      const maxDays = Number(activeFilter);
+      const d = daysUntil(cat.earliest_date);
+      return d !== null && d >= 0 && d <= maxDays;
+    }
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function render(data) {
+      const grid = document.getElementById("categories-grid");
+      const cats = data.categories || [];
+      const openCats = cats.filter(c => c.available);
+
+      document.getElementById("m-open").textContent = openCats.length + " / " + cats.length;
+      document.getElementById("m-interval").textContent =
+        (data.backoff_seconds > 0 ? data.backoff_seconds + "s (backoff)" : data.poll_interval_seconds + "s");
+      document.getElementById("m-updated").textContent = formatClock(data.last_finished_at);
+
+      const earliestList = openCats
+        .map(c => c.earliest_date)
+        .filter(Boolean)
+        .sort();
+      document.getElementById("m-earliest").textContent =
+        earliestList.length ? formatIsoNice(earliestList[0]) : "None open";
+
+      const dot = document.getElementById("status-dot");
+      const statusText = document.getElementById("status-text");
+      if (data.poller_alive) {
+        dot.classList.remove("warn");
+        statusText.textContent = "Live · cycle #" + (data.cycle_count || 0) + " · " + formatClock(data.last_finished_at);
+      } else {
+        dot.classList.add("warn");
+        statusText.textContent = "Starting background monitor…";
+      }
+
+      const filtered = cats.filter(matchesFilter);
+      if (!filtered.length) {
+        grid.innerHTML = '<div class="empty-state">No categories match this timeframe right now. Use <code>/alerts</code> in Telegram to get an instant DM when a cancellation opens up.</div>';
+        return;
+      }
+
+      grid.innerHTML = filtered.map(cat => {
+        const d = daysUntil(cat.earliest_date);
+        const rel = formatRelativeDays(d);
+        const isNear = d !== null && d <= 30;
+        let badgeHtml = '<span class="badge badge-none">No slots</span>';
+        if (cat.available) {
+          badgeHtml = isNear
+            ? '<span class="badge badge-ok">Available · ' + escapeHtml(rel) + '</span>'
+            : '<span class="badge badge-warn">Available · ' + escapeHtml(rel || "future") + '</span>';
+        }
+
+        const cancelTag = cat.earlier_than_before > 0
+          ? '<span class="badge badge-ok">Earlier slot freed</span>'
+          : "";
+
+        let bodyHtml = '<div class="slot-meta">No open appointments detected in the latest check.</div>';
+        if (cat.available) {
+          const dates = (cat.dates || []).slice(0, 8);
+          const extraCount = Math.max(0, (cat.dates || []).length - dates.length);
+          const chips = dates.map(item => {
+            const itemDays = daysUntil(item.iso);
+            const cls = itemDays !== null && itemDays <= 30 ? "date-tag near" : "date-tag";
+            return '<span class="' + cls + '">' + escapeHtml(item.label || formatIsoNice(item.iso)) + '</span>';
+          }).join("");
+          const moreChip = extraCount > 0 ? '<span class="date-tag">+' + extraCount + ' more</span>' : "";
+          bodyHtml =
+            '<div class="slot-meta">Earliest: <strong>' + escapeHtml(formatIsoNice(cat.earliest_date)) + '</strong>' +
+            (rel ? ' (' + escapeHtml(rel) + ')' : '') + ' ' + cancelTag + '</div>' +
+            '<div class="date-list">' + chips + moreChip + '</div>';
+        }
+
+        return (
+          '<article class="card ' + (cat.available ? "is-available" : "") + '">' +
+            '<div class="card-head">' +
+              '<div>' +
+                '<div class="cat-group">' + escapeHtml(cat.group) + '</div>' +
+                '<h3 class="cat-name">' + escapeHtml(cat.label) + '</h3>' +
+              '</div>' +
+              badgeHtml +
+            '</div>' +
+            bodyHtml +
+            '<div class="card-foot">' +
+              '<span>Checked ' + escapeHtml(formatClock(cat.checked_at)) + '</span>' +
+              (cat.available
+                ? '<a href="' + escapeHtml(APPOINTMENT_LINK) + '" target="_blank" rel="noopener">Book on portal &rarr;</a>'
+                : '<span>Monitoring automatically</span>') +
+            '</div>' +
+          '</article>'
+        );
+      }).join("");
+    }
+
+    async function loadLive() {
+      const btn = document.getElementById("refresh-btn");
+      btn.disabled = true;
+      try {
+        const res = await fetch("/api/live", { cache: "no-store" });
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        latestData = await res.json();
+        render(latestData);
+      } catch (err) {
+        document.getElementById("status-text").textContent = "Reconnecting…";
+        document.getElementById("status-dot").classList.add("warn");
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    document.querySelectorAll(".chip").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".chip").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        activeFilter = btn.dataset.filter;
+        if (latestData) render(latestData);
+      });
+    });
+
+    document.getElementById("refresh-btn").addEventListener("click", loadLive);
+
+    loadLive();
+    setInterval(loadLive, 30000);
+  </script>
+</body>
+</html>

@@ -9,7 +9,7 @@ import time
 import requests
 import telegram
 from dotenv import load_dotenv
-from flask import Flask, jsonify
+from flask import Flask, jsonify, render_template
 from termin import (
     superc_termin,
     aachen_hbf_termin,
@@ -44,6 +44,8 @@ DEFAULT_CHANNEL: Final = "@nTerminAlerts"
 CHANNEL_ID: Final = os.getenv("CHANNEL_ID", DEFAULT_CHANNEL)
 HBF_CHANNEL_ID: Final = os.getenv("HBF_CHANNEL_ID", DEFAULT_CHANNEL)
 URL: Final = os.getenv("URL", "https://aachen-termin-live.onrender.com")
+BOT_DISPLAY_NAME: Final = os.getenv("BOT_DISPLAY_NAME", "Aachen Termin Bot").strip() or "Aachen Termin Bot"
+BOT_USERNAME: Final = os.getenv("BOT_USERNAME", "AachenTerminLiveBot").strip().lstrip("@") or "AachenTerminLiveBot"
 
 ABHOLUNG_CHANNEL_ID: Final = os.getenv("ABHOLUNG_CHANNEL_ID", DEFAULT_CHANNEL)
 FH_AACHEN_CHANNEL_ID: Final = os.getenv("FH_AACHEN_CHANNEL_ID", DEFAULT_CHANNEL)
@@ -95,9 +97,78 @@ LAST_RUN_SUMMARY = {
 def status():    
     return 'OK'
 
+CATEGORY_GROUPS: Final = {
+    "verlaengerung": "Infostelle",
+    "superc_students": "RWTH SuperC",
+    "superc_family": "RWTH SuperC",
+    "superc_staff": "RWTH SuperC",
+    "fh": "FH Aachen",
+    "abholung": "Abholung",
+    "arkaden_einladung_vor_ort": "Aachen Arkaden",
+    "arkaden_einladung_video": "Aachen Arkaden",
+}
+
+
+def _channel_link(handle: str) -> str:
+    cleaned = (handle or "").strip()
+    if cleaned.startswith("@") and len(cleaned) > 1:
+        return f"https://t.me/{cleaned[1:]}"
+    return ""
+
+
 @app.route('/')
-def hello_world():    
-    return 'Hello, World!'
+def home():
+    _ensure_background_started()
+    return render_template(
+        "index.html",
+        display_name=BOT_DISPLAY_NAME,
+        bot_username=BOT_USERNAME,
+        bot_url=f"https://t.me/{BOT_USERNAME}",
+        channel_handle=CHANNEL_ID,
+        channel_url=_channel_link(CHANNEL_ID),
+        appointment_link=APPOINTMENT_LINK,
+        poll_interval_seconds=POLL_INTERVAL_SECONDS,
+    )
+
+
+@app.route('/api/live')
+def api_live():
+    _ensure_background_started()
+    categories_map = LAST_RUN_SUMMARY.get("categories") or {}
+    ordered_categories = []
+    for key, label in CATEGORY_LABELS.items():
+        info = categories_map.get(key) or {}
+        ordered_categories.append(
+            {
+                "key": key,
+                "label": label,
+                "group": CATEGORY_GROUPS.get(key, "Ausländeramt"),
+                "available": bool(info.get("available")),
+                "earliest_date": info.get("earliest_date"),
+                "dates": info.get("dates") or [],
+                "newly_appeared": int(info.get("newly_appeared") or 0),
+                "earlier_than_before": int(info.get("earlier_than_before") or 0),
+                "checked_at": info.get("checked_at") or 0,
+            }
+        )
+    return jsonify(
+        {
+            "status": "ok",
+            "display_name": BOT_DISPLAY_NAME,
+            "bot_username": BOT_USERNAME,
+            "bot_url": f"https://t.me/{BOT_USERNAME}",
+            "channel_handle": CHANNEL_ID,
+            "channel_url": _channel_link(CHANNEL_ID),
+            "appointment_link": APPOINTMENT_LINK,
+            "poll_interval_seconds": POLL_INTERVAL_SECONDS,
+            "backoff_seconds": _CURRENT_BACKOFF_SECONDS,
+            "poller_alive": bool(_POLLER_THREAD and _POLLER_THREAD.is_alive()),
+            "cycle_count": LAST_RUN_SUMMARY.get("cycle_count", 0),
+            "last_finished_at": LAST_RUN_SUMMARY.get("last_finished_at", 0.0),
+            "subscriber_count": SUBSCRIPTION_STORE.count(),
+            "categories": ordered_categories,
+        }
+    )
 
 @app.route('/diag')
 def diag():
@@ -378,6 +449,10 @@ def job1():
                     "sample": str(res)[:180],
                     "checked_at": time.time(),
                     "earliest_date": parsed_dates[0][0].isoformat() if parsed_dates else None,
+                    "dates": [
+                        {"iso": d.isoformat(), "label": label}
+                        for d, label in parsed_dates[:25]
+                    ],
                     "newly_appeared": len(diff.newly_appeared),
                     "earlier_than_before": len(diff.earlier_than_before),
                 }
